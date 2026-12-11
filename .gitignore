@@ -12,3 +12,6 @@ FETCH_HEAD
 
 # Salida de publicación local
 artifacts/
+
+# Resultados de pruebas y cobertura (coverlet)
+TestResults/
