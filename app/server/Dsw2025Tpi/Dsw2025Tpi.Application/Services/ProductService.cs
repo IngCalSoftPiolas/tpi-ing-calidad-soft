@@ -20,7 +20,7 @@ namespace Dsw2025Tpi.Application.Services
         public ProductService(IRepository repository)
         {
             _repository = repository;
-        }  
+        }
         //Creacion de productos
         private Product ProductGenerator(ProductModelRequest r)
         {
@@ -54,9 +54,15 @@ namespace Dsw2025Tpi.Application.Services
         //Adicion de productos
         public async Task<ProductModelResponse> CreateProductAsync(ProductModelRequest r)
         {
+            //Validamos los datos numericos antes de consultar el repositorio
+            if (r.StockQuantity <= 0)
+                throw new InvalidDataException("El stock debe ser mayor a 0.");
+            if (r.CurrentUnitPrice < 0)
+                throw new InvalidDataException("El precio no puede ser negativo.");
+
             var product = ProductGenerator(r);
             //Revisamos que no haya un producto con el mismo sku antes
-            if (! (await _repository.First<Product>(p =>p.Sku == product.Sku) is null))
+            if (!(await _repository.First<Product>(p => p.Sku == product.Sku) is null))
                 throw new DuplicatedItemException("Un producto con ese SKU ya existe.");
             //Añadimos el producto a la base de datos
             var response = await _repository.Add(product);
@@ -103,27 +109,37 @@ namespace Dsw2025Tpi.Application.Services
             await _repository.Update(product);
         }
 
-        public async Task<ProductModelResponsePagination?> GetProducts(ProductFilterProduct request)
+        public async Task<ProductModelResponsePagination> GetProducts(ProductFilterProduct request, bool includeInactive = false)
         {
-            var isActive = request.Status == "enabled"
+            // El catálogo público solo expone productos activos; el listado
+            // administrativo puede incluir inactivos y filtrarlos por status.
+            var isActive = !includeInactive
                 ? (bool?)true
-                : request.Status == "disabled"
-                    ? (bool?)false
-                    : null;
+                : request.Status == "enabled"
+                    ? (bool?)true
+                    : request.Status == "disabled"
+                        ? (bool?)false
+                        : null;
 
-            var activeProducts = await _repository.GetFiltered<Product>(
+            // ToLower permite que el filtro sea traducible tanto por SQL Server
+            // como por SQLite (Contains con StringComparison no lo es).
+            var search = (request.Search ?? string.Empty).Trim().ToLowerInvariant();
+
+            var filteredProducts = await _repository.GetFiltered<Product>(
                 p => (isActive == null || p.IsActive == isActive)
-                && (string.IsNullOrEmpty(request.Search) || p.Name.Contains(request.Search))
+                && (string.IsNullOrEmpty(search)
+                    || (p.Name != null && p.Name.ToLower().Contains(search))
+                    || (p.Sku != null && p.Sku.ToLower().Contains(search))
+                    || (p.InternalCode != null && p.InternalCode.ToLower().Contains(search)))
             );
-                if (activeProducts is null || !activeProducts.Any()) {
-                throw new NotFoundException("No hay productos que coincidan con el filtro.");
-            }
-                var products = activeProducts.Select(p => ResponseGenerator(p))
+
+            var products = (filteredProducts ?? Enumerable.Empty<Product>())
+                .Select(p => ResponseGenerator(p))
                 .OrderBy(p => p.Sku)
-                .Skip((request.PageNumber - 1) * request.PageSize ?? 0)
-                .Take(request.PageSize ?? activeProducts.Count())
-                ;
-            return new ProductModelResponsePagination(products.ToList(), activeProducts.Count());
+                .Skip((request.PageNumber.GetValueOrDefault(1) - 1) * request.PageSize.GetValueOrDefault(filteredProducts?.Count() ?? 0))
+                .Take(request.PageSize ?? (filteredProducts?.Count() ?? 0));
+
+            return new ProductModelResponsePagination(products.ToList(), filteredProducts?.Count() ?? 0);
         }
 
     }
