@@ -19,9 +19,9 @@ jobs:
             exit 0
           fi
           
-          if [[ ! $BRANCH_NAME =~ ^(feature|hotfix|test)/ ]]; then
+          if [[ ! $BRANCH_NAME =~ ^(feature|hotfix|test|chore)/ ]]; then
             echo "Error: La rama '$BRANCH_NAME' no es válida."
-            echo "Debe empezar obligatoriamente con feature/, hotfix/ o test/"
+            echo "Debe empezar obligatoriamente con feature/, hotfix/, test/ o chore/"
             exit 1
           fi
           echo "El nombre de la rama es válido."
